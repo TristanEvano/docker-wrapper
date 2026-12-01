@@ -1,0 +1,31 @@
+{
+  "name": "docker-band",
+  "version": "1.0.0",
+  "description": "Band above the prompt: state of the project's docker compose services, with a button to start the stopped ones.",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "userConfig": {
+    "services": {
+      "type": "string",
+      "title": "Services surveillés",
+      "description": "Services docker compose à surveiller, séparés par des virgules. Vide : tous les services du fichier compose.",
+      "default": ""
+    },
+    "projectDir": {
+      "type": "string",
+      "title": "Dossier du projet",
+      "description": "Chemin absolu du dossier qui contient le fichier compose. Vide : le dépôt de la session (ou celui d'un worktree .claude/worktrees/*), s'il contient un fichier compose.",
+      "default": ""
+    },
+    "composeProject": {
+      "type": "string",
+      "title": "Nom du projet compose",
+      "description": "Nom du projet docker compose. Vide : le nom du dossier du projet, comme docker compose par défaut.",
+      "default": ""
+    }
+  },
+  "author": {
+    "name": "TristanEvano",
+    "url": "https://github.com/TristanEvano"
+  }
+}

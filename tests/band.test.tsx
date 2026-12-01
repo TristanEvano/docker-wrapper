@@ -1,0 +1,81 @@
+import { expect, mock, test } from 'claude-code/testing'
+import type { ProcessRunResult } from 'claude-code'
+
+// Typed answers and inputs for the engine calls the tests stand in for.
+function ran(stdout: string, exitCode = 0, stderr = ''): { value: ProcessRunResult } {
+  return { value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } }
+}
+
+const BAND = { plugin: 'docker-band', component: 'AbovePrompt', requestId: 'band', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 3, bodyColumns: 80, scroll: { offset: 0, bodyRows: 1 }, view: {} } } as const
+
+test('in a worktree of a compose project, the band shows the stopped services of that project', async ($, on) => {
+  const asked: string[] = []
+  mock.clock(on, { now: 0 })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('fs.exists', (_, e) => ({ value: e.path === '/home/dev/projets/acme-app/docker-compose.yml' }))
+  on('process.run', (_, e) => {
+    asked.push(e.argv.join(' '))
+    // The compose file declares three services; two run.
+    return ran(e.argv.includes('config') ? 'web\nworker\ndb\n' : 'web\nworker\n', 0, '')
+  })
+  await $.session.start({ cwd: '/home/dev/projets/acme-app/.claude/worktrees/x', surface: null, isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /docker/ }))?.text).toBe('docker ✗ arrêtés : db ')
+  expect(asked.some(line => line.includes('label=com.docker.compose.project=acme-app'))).toBe(true)
+  expect(asked).toContain('docker compose -p acme-app config --services')
+  await ui.unmount()
+})
+
+test('a repository without compose file: docker is never asked and the band stays empty', async ($, on) => {
+  const asked: string[] = []
+  mock.clock(on, { now: 0 })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('fs.exists', () => ({ value: false }))
+  on('process.run', (_, e) => {
+    asked.push(e.argv.join(' '))
+    return ran('/home/dev/other-project\n', 0, '')
+  })
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  await $.session.start({ cwd: '/home/dev/other-project', surface: null, isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
+  expect(asked).toEqual(['git rev-parse --show-toplevel'])
+  await ui.unmount()
+})
+
+test('the options set the folder, the compose project and the services', { options: { projectDir: '/srv/app/', composeProject: 'monapp', services: 'web, db' } }, async ($, on) => {
+  const asked: string[] = []
+  mock.clock(on, { now: 0 })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('fs.exists', (_, e) => ({ value: e.path === '/srv/app/compose.yaml' }))
+  on('process.run', (_, e) => {
+    asked.push(e.argv.join(' '))
+    return ran('web\ndb\n', 0, '')
+  })
+  await $.session.start({ cwd: '/ailleurs', surface: null, isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /docker/ }))?.text).toBe('docker ✓ web · db')
+  expect(asked.some(line => line.includes('label=com.docker.compose.project=monapp'))).toBe(true)
+  await ui.unmount()
+})
+
+test('before a git commit with a stopped service, a toast warns; the call itself is not wrapped', async ($, on) => {
+  const toasts: string[] = []
+  mock.clock(on, { now: 0 })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('fs.exists', (_, e) => ({ value: e.path === '/home/dev/acme-app/compose.yaml' }))
+  on('process.run', (_, e) => ran(e.argv[0] === 'git' ? '/home/dev/acme-app\n' : e.argv.includes('config') ? 'web\ndb\n' : 'web\n', 0, ''))
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('tool.check', () => ({ decision: 'allow' as const }))
+  await $.session.start({ cwd: '/home/dev/acme-app', surface: null, isInteractive: true })
+  await $.tool.check({ tool: 'Bash', input: { command: 'ls -la' }, tool_use_id: 'call-1' } as never)
+  expect(toasts).toEqual([])
+  await $.tool.check({ tool: 'Bash', input: { command: 'git commit -m "x"' }, tool_use_id: 'call-2' } as never)
+  expect(toasts).toEqual(['Conteneurs arrêtés (db) : les hooks git qui les utilisent vont échouer'])
+})
