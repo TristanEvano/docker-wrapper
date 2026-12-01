@@ -2,6 +2,8 @@
 
 Mod Claude Code : une ligne au-dessus du prompt qui indique si les services docker compose du projet tournent.
 
+![docker-band : redémarrer un service, en arrêter un puis le redémarrer, avec des services fictifs](assets/docker-band.gif)
+
 - Tout tourne : `docker ✓ web ↻ ■ · worker ↻ ■ · db ↻ ■`, en discret. Chaque service a ses boutons : ↻ le redémarre
   (`docker compose restart`), ■ l'arrête (`docker compose stop`).
 - Un service est arrêté : la ligne passe en rouge et le service propose ▶, qui le démarre (`docker compose up -d`) ;
