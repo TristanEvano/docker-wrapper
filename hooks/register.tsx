@@ -21,7 +21,13 @@ const GIT_WRITE = /\bgit\b[^\n|;&]*\b(commit|push)\b/
 const status = atom({ plugin: 'docker-band', key: 'status' } as const, null, {
   shape: 'status-1',
 })
-const isStarting = atom({ plugin: 'docker-band', key: 'isStarting' } as const, false)
+// The action under way on a service (start, restart, stop), one at a time.
+const busy = atom({ plugin: 'docker-band', key: 'busy' } as const, null)
+
+type Action = 'start' | 'restart' | 'stop'
+const COMPOSE_ARGS: Record<Action, string[]> = { start: ['up', '-d'], restart: ['restart'], stop: ['stop'] }
+const BUSY_LABEL: Record<Action, string> = { start: 'démarrage', restart: 'redémarrage', stop: 'arrêt' }
+const FAILED: Record<Action, string> = { start: 'docker compose up', restart: 'docker compose restart', stop: 'docker compose stop' }
 
 // Control characters would make the band row refused.
 function clean(value: string): string {
@@ -97,6 +103,20 @@ async function refresh($: EngineInterface): Promise<ContainerStatus> {
   return next
 }
 
+// Starts, restarts or stops services of the project, then reads the state again.
+async function act($: EngineInterface, action: Action, names: string[]): Promise<void> {
+  if (projectDir === null || names.length === 0 || (await read($, busy)) !== null) return
+  await update($, busy, () => ({ service: names.length === 1 ? names[0] : '', action }))
+  const run = await $.process
+    .run(['docker', 'compose', '-p', project, ...COMPOSE_ARGS[action], ...names], { cwd: projectDir, timeoutMs: 180_000 })
+    .catch(error => ({ exitCode: 1, stdout: '', stderr: String(error) }))
+  await update($, busy, () => null)
+  if (run.exitCode !== 0) {
+    $.ui.toast(`${FAILED[action]} a échoué : ${clean(run.stderr).trim().split(' ').slice(-12).join(' ')}`)
+  }
+  await refresh($)
+}
+
 export const register: Register = (on, options) => {
   const listed = typeof options.services === 'string' ? options.services.split(',').map(one => one.trim()) : []
   listedServices = listed.filter(one => /^[\w.-]{1,60}$/.test(one))
@@ -144,39 +164,46 @@ export const register: Register = (on, options) => {
         </Box>
       )
     }
-    if (now.stopped.length === 0) {
-      return (
-        <Box>
-          <Text dimColor>docker ✓ {services.join(' · ')}</Text>
-        </Box>
-      )
-    }
-
-    const starting = await read($, isStarting)
+    const working = await read($, busy)
+    const isAllUp = now.stopped.length === 0
+    // A one-glyph control: the glyph drawn, the action and the service named for the pointer and screen readers.
+    const control = (key: string, glyph: string, name: string, color: string | undefined, onPress: () => unknown) => (
+      <Button key={key} plain dimColor={color === undefined} label={name} onPress={onPress}>
+        <Text color={color}>{glyph}</Text>
+      </Button>
+    )
     return (
       <Box>
-        <Text color="error">docker ✗ arrêtés : {now.stopped.join(', ')} </Text>
-        {starting ? (
-          <Text dimColor>démarrage…</Text>
-        ) : (
-          <Button
-            key="start"
-            label="Démarrer"
-            onPress={async () => {
-              await update($, isStarting, () => true)
-              const run = await $.process
-                .run(['docker', 'compose', 'up', '-d', ...now.stopped], {
-                  cwd: projectDir ?? undefined,
-                  timeoutMs: 180_000,
-                })
-                .catch(error => ({ exitCode: 1, stdout: '', stderr: String(error) }))
-              await update($, isStarting, () => false)
-              if (run.exitCode !== 0) {
-                $.ui.toast(`docker compose up a échoué : ${clean(run.stderr).trim().split(' ').slice(-12).join(' ')}`)
-              }
-              await refresh($)
-            }}
-          />
+        <Text color={isAllUp ? undefined : 'error'} dimColor={isAllUp}>
+          {isAllUp ? 'docker ✓ ' : 'docker ✗ '}
+        </Text>
+        {services.map((service, index) => {
+          const isStopped = now.stopped.includes(service)
+          const isBusy = working?.service === service
+          return (
+            <Box key={`service-${service}`}>
+              {index > 0 && <Text dimColor>{'  ·  '}</Text>}
+              <Text color={isStopped ? 'error' : undefined} dimColor={!isStopped}>
+                {service}{' '}
+              </Text>
+              {isBusy ? (
+                <Text dimColor>{BUSY_LABEL[working.action]}…</Text>
+              ) : isStopped ? (
+                control(`start-${service}`, '▶', `Démarrer ${service}`, 'success', () => act($, 'start', [service]))
+              ) : (
+                <Box>
+                  {control(`restart-${service}`, '↻', `Redémarrer ${service}`, undefined, () => act($, 'restart', [service]))}
+                  <Text> </Text>
+                  {control(`stop-${service}`, '■', `Arrêter ${service}`, undefined, () => act($, 'stop', [service]))}
+                </Box>
+              )}
+            </Box>
+          )
+        })}
+        {now.stopped.length > 1 && working === null && (
+          <Box marginLeft={2}>
+            <Button key="start" label="Démarrer" onPress={() => act($, 'start', now.stopped)} />
+          </Box>
         )}
       </Box>
     )

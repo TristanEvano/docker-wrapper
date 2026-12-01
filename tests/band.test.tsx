@@ -20,7 +20,10 @@ test('in a worktree of a compose project, the band shows the stopped services of
   })
   await $.session.start({ cwd: '/home/dev/projets/acme-app/.claude/worktrees/x', surface: null, isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /docker/ }))?.text).toBe('docker ✗ arrêtés : db ')
+  expect((await ui.find({ type: 'Text', text: /docker/ }))?.text).toBe('docker ✗ ')
+  expect((await ui.find({ type: 'Button', key: 'start-db' }))?.props.label).toBe('Démarrer db')
+  expect(await ui.find({ type: 'Button', key: 'restart-db' })).toBeUndefined()
+  expect((await ui.find({ type: 'Button', key: 'stop-web' }))?.props.label).toBe('Arrêter web')
   expect(asked.some(line => line.includes('label=com.docker.compose.project=acme-app'))).toBe(true)
   expect(asked).toContain('docker compose -p acme-app config --services')
   await ui.unmount()
@@ -57,7 +60,8 @@ test('the options set the folder, the compose project and the services', { optio
   })
   await $.session.start({ cwd: '/ailleurs', surface: null, isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /docker/ }))?.text).toBe('docker ✓ web · db')
+  expect((await ui.find({ type: 'Text', text: /docker/ }))?.text).toBe('docker ✓ ')
+  expect((await ui.findAll({ type: 'Text' })).map(one => one.text).filter(one => /^(web|db) $/.test(one))).toEqual(['web ', 'db '])
   expect(asked.some(line => line.includes('label=com.docker.compose.project=monapp'))).toBe(true)
   await ui.unmount()
 })
@@ -78,4 +82,30 @@ test('before a git commit with a stopped service, a toast warns; the call itself
   expect(toasts).toEqual([])
   await $.tool.check({ tool: 'Bash', input: { command: 'git commit -m "x"' }, tool_use_id: 'call-2' } as never)
   expect(toasts).toEqual(['Conteneurs arrêtés (db) : les hooks git qui les utilisent vont échouer'])
+})
+
+test('each running service restarts or stops with its own button; a stopped one starts', async ($, on) => {
+  const asked: string[] = []
+  let running = 'web\ndb\n'
+  mock.clock(on, { now: 0 })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('fs.exists', (_, e) => ({ value: e.path === '/home/dev/acme-app/compose.yaml' }))
+  on('process.run', (_, e) => {
+    const line = e.argv.join(' ')
+    asked.push(line)
+    if (line.includes(' stop db')) running = 'web\n'
+    if (line.includes(' up -d db')) running = 'web\ndb\n'
+    return ran(e.argv[0] === 'git' ? '/home/dev/acme-app\n' : e.argv.includes('config') ? 'web\ndb\n' : running, 0, '')
+  })
+  await $.session.start({ cwd: '/home/dev/acme-app', surface: null, isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'restart-web' })
+  expect(asked).toContain('docker compose -p acme-app restart web')
+  await ui.press({ key: 'stop-db' })
+  expect(asked).toContain('docker compose -p acme-app stop db')
+  expect((await ui.find({ type: 'Button', key: 'start-db' }))?.props.label).toBe('Démarrer db')
+  await ui.press({ key: 'start-db' })
+  expect(asked).toContain('docker compose -p acme-app up -d db')
+  expect((await ui.find({ type: 'Text', text: /docker/ }))?.text).toBe('docker ✓ ')
+  await ui.unmount()
 })

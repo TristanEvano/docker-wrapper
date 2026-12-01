@@ -6,6 +6,6 @@ export type ContainerStatus = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'docker-band': { status: Shaped<ContainerStatus | null>; isStarting: boolean }
+    'docker-band': { status: Shaped<ContainerStatus | null>; busy: { service: string; action: 'start' | 'restart' | 'stop' } | null }
   }
 }
