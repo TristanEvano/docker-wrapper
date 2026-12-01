@@ -6,7 +6,7 @@ function ran(stdout: string, exitCode = 0, stderr = ''): { value: ProcessRunResu
   return { value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } }
 }
 
-const BAND = { plugin: 'docker-band', component: 'AbovePrompt', requestId: 'band', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 3, bodyColumns: 80, scroll: { offset: 0, bodyRows: 1 }, view: {} } } as const
+const BAND = { plugin: 'docker-wrapper', component: 'AbovePrompt', requestId: 'band', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 3, bodyColumns: 80, scroll: { offset: 0, bodyRows: 1 }, view: {} } } as const
 
 test('in a worktree of a compose project, the band shows the stopped services of that project', async ($, on) => {
   const asked: string[] = []

@@ -1,8 +1,8 @@
-# docker-band
+# docker-wrapper
 
 Mod Claude Code : une ligne au-dessus du prompt qui indique si les services docker compose du projet tournent.
 
-![docker-band : redémarrer un service, en arrêter un puis le redémarrer, avec des services fictifs](assets/docker-band.gif)
+![docker-wrapper : redémarrer un service, en arrêter un puis le redémarrer, avec des services fictifs](assets/docker-wrapper.gif)
 
 - Tout tourne : `docker ✓ web ↻ ■ · worker ↻ ■ · db ↻ ■`, en discret. Chaque service a ses boutons : ↻ le redémarre
   (`docker compose restart`), ■ l'arrête (`docker compose stop`).
@@ -30,7 +30,7 @@ doit y avoir accès) :
 
 ```bash
 claude plugin marketplace add https://github.com/TristanEvano/claude-mods
-claude plugin install docker-band@claude-mods --scope user
+claude plugin install docker-wrapper@claude-mods --scope user
 ```
 
 ## Options (`/config`, ou à l'installation)

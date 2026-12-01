@@ -18,11 +18,11 @@ let project = ''
 
 const GIT_WRITE = /\bgit\b[^\n|;&]*\b(commit|push)\b/
 
-const status = atom({ plugin: 'docker-band', key: 'status' } as const, null, {
+const status = atom({ plugin: 'docker-wrapper', key: 'status' } as const, null, {
   shape: 'status-1',
 })
 // The action under way on a service (start, restart, stop), one at a time.
-const busy = atom({ plugin: 'docker-band', key: 'busy' } as const, null)
+const busy = atom({ plugin: 'docker-wrapper', key: 'busy' } as const, null)
 
 type Action = 'start' | 'restart' | 'stop'
 const COMPOSE_ARGS: Record<Action, string[]> = { start: ['up', '-d'], restart: ['restart'], stop: ['stop'] }
