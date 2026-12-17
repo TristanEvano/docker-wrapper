@@ -45,7 +45,7 @@ test('a repository without compose file: docker is never asked and the band stay
   await $.session.start({ cwd: '/home/dev/other-project', surface: null, isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
-  expect(asked).toEqual(['git rev-parse --show-toplevel'])
+  expect(asked).toEqual(['git rev-parse --path-format=absolute --git-common-dir', 'git rev-parse --show-toplevel'])
   await ui.unmount()
 })
 
@@ -127,5 +127,28 @@ test('a listed service the compose file does not declare is told apart, with no 
   expect((await ui.find({ type: 'Text', text: /absent/ }))?.text).toBe('  ·  php : absent du fichier compose')
   expect(await ui.find({ type: 'Button', key: 'start-php' })).toBeUndefined()
   expect((await ui.find({ type: 'Button', key: 'stop-build' }))?.props.label).toBe('Arrêter build')
+  await ui.unmount()
+})
+
+test("the repository's .git/claude-mods/docker-wrapper.json replaces the options it gives", { options: { services: 'frankenphp, build' } }, async ($, on) => {
+  const read: string[] = []
+  mock.clock(on, { now: 0 })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('fs.exists', (_, e) => ({ value: e.path === '/home/dev/acme-app/compose.yaml' }))
+  on('fs.read', (_, e) => {
+    read.push(e.path)
+    return { value: '{"services": "php, build", "other": "x", "composeProject": 3}' }
+  })
+  on('process.run', (_, e) => {
+    if (e.argv.includes('--git-common-dir')) return ran('/home/dev/acme-app/.git\n')
+    if (e.argv[0] === 'git') return ran('/home/dev/acme-app\n')
+    return ran(e.argv.includes('config') ? 'php\nbuild\n' : 'php\nbuild\n')
+  })
+  await $.session.start({ cwd: '/home/dev/acme-app', surface: null, isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(read).toEqual(['/home/dev/acme-app/.git/claude-mods/docker-wrapper.json'])
+  expect((await ui.find({ type: 'Text', text: /docker/ }))?.text).toBe('docker ✓ ')
+  expect(await ui.find({ type: 'Text', text: /absent/ })).toBeUndefined()
+  expect((await ui.find({ type: 'Button', key: 'stop-php' }))?.props.label).toBe('Arrêter php')
   await ui.unmount()
 })

@@ -18,6 +18,8 @@ let fixedProject = ''
 let projectDir: string | null = null
 let project = ''
 
+const OPTIONS = ['services', 'projectDir', 'composeProject']
+
 const GIT_WRITE = /\bgit\b[^\n|;&]*\b(commit|push)\b/
 
 const status = atom({ plugin: 'docker-wrapper', key: 'status' } as const, null, {
@@ -119,14 +121,37 @@ async function act($: EngineInterface, action: Action, names: string[]): Promise
   await refresh($)
 }
 
-export const register: Register = (on, options) => {
+function useOptions(options: Readonly<Record<string, unknown>>): void {
   const listed = typeof options.services === 'string' ? options.services.split(',').map(one => one.trim()) : []
   listedServices = listed.filter(one => /^[\w.-]{1,60}$/.test(one))
   fixedDir = typeof options.projectDir === 'string' && options.projectDir.startsWith('/') ? options.projectDir.replace(/\/+$/, '') : ''
   fixedProject = typeof options.composeProject === 'string' && /^[a-z0-9_-]{1,60}$/.test(options.composeProject) ? options.composeProject : ''
+}
+
+// The options of the session's repository: the global ones, each given as text by its .git/claude-mods/docker-wrapper.json
+// (shared by the clone and its worktrees) replaced. No repository, no file, or not a JSON object: the global options.
+async function repoOptions($: EngineInterface, cwd: string, options: Readonly<Record<string, unknown>>): Promise<Readonly<Record<string, unknown>>> {
+  const common = await $.process
+    .run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd, timeoutMs: 5_000 })
+    .catch(() => null)
+  if (common?.exitCode !== 0 || common.stdout.trim() === '') return options
+  const file = await $.fs.read(`${common.stdout.trim()}/claude-mods/docker-wrapper.json`).catch(() => null)
+  try {
+    const parsed: unknown = typeof file === 'string' ? JSON.parse(file) : null
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return options
+    const own = Object.entries(parsed).filter(([key, value]) => OPTIONS.includes(key) && typeof value === 'string')
+    return { ...options, ...Object.fromEntries(own) }
+  } catch {
+    return options
+  }
+}
+
+export const register: Register = (on, options) => {
+  useOptions(options)
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    useOptions(await repoOptions($, e.cwd, options))
     projectDir = await findProject($, e.cwd)
     if (projectDir === null) {
       return started

@@ -43,6 +43,17 @@ claude plugin install docker-wrapper@claude-mods --scope user
 | Dossier du projet | vide | chemin absolu du dossier du fichier compose ; vide : le dépôt de la session |
 | Nom du projet compose | vide | vide : le nom du dossier, comme docker compose par défaut |
 
+### Options d'un dépôt
+
+Pour changer des options dans un seul dépôt, écrivez-les dans `.git/claude-mods/docker-wrapper.json` de son clone
+(jamais versionné, commun au clone et à ses worktrees) : clés `services`, `projectDir`, `composeProject`, valeurs en
+texte comme dans `/config`. Une option absente du fichier garde sa valeur globale ; un fichier illisible est ignoré.
+Lu au démarrage de la session.
+
+```json
+{ "services": "frankenphp, build, test" }
+```
+
 ## Développement
 
 ```bash
