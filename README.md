@@ -8,6 +8,8 @@ Mod Claude Code : une ligne au-dessus du prompt qui indique si les services dock
   (`docker compose restart`), ■ l'arrête (`docker compose stop`).
 - Un service est arrêté : la ligne passe en rouge et le service propose ▶, qui le démarre (`docker compose up -d`) ;
   avec plusieurs services arrêtés, **Démarrer** les relance tous.
+- Un service de l'option « Services surveillés » que le fichier compose ne déclare pas (renommé, par exemple) est
+  signalé à part, `php : absent du fichier compose`, sans bouton.
 - Avant un `git commit` ou un `git push` de la session, l'état est revérifié ; si un service manque, une notification
   prévient que les hooks git qui l'utilisent (lint, analyse statique, tests lancés dans un conteneur) vont échouer.
   La commande n'est pas interceptée : sa sortie en direct et le passage en arrière-plan (ctrl+b) restent disponibles.

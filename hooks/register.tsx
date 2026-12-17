@@ -10,6 +10,8 @@ const WORKTREES = '/.claude/worktrees/'
 // Options (plugin.json userConfig), set by register. No services listed: every service of the compose file.
 let listedServices: string[] = []
 let services: string[] = []
+// Listed services the compose file does not declare (a service renamed): shown apart, never started.
+let unknown: string[] = []
 let fixedDir = ''
 let fixedProject = ''
 // The compose project the session watches; null outside a project with a compose file.
@@ -130,7 +132,11 @@ export const register: Register = (on, options) => {
       return started
     }
     project = fixedProject || composeName(projectDir)
-    services = listedServices.length > 0 ? listedServices : await composeServices($, projectDir)
+    const declared = await composeServices($, projectDir)
+    // Compose file unreadable: the listed services all kept, as before.
+    const isKnown = (name: string) => declared.length === 0 || declared.includes(name)
+    services = listedServices.length > 0 ? listedServices.filter(isKnown) : declared
+    unknown = listedServices.filter(name => !isKnown(name))
     // Awaited: the band is right from the first prompt (docker ps answers in well under a second).
     await refresh($)
     $.clock.every(PERIOD_MS, () => void refresh($))
@@ -152,7 +158,7 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const now = await read($, status)
-    if (projectDir === null || services.length === 0 || e.props.hasSurvey || now === null) {
+    if (projectDir === null || services.length + unknown.length === 0 || e.props.hasSurvey || now === null) {
       return next(e)
     }
     const { Box, Button, Text } = $.ui.resolve(e)
@@ -165,7 +171,7 @@ export const register: Register = (on, options) => {
       )
     }
     const working = await read($, busy)
-    const isAllUp = now.stopped.length === 0
+    const isAllUp = now.stopped.length === 0 && unknown.length === 0
     // A one-glyph control: the glyph drawn, the action and the service named for the pointer and screen readers.
     const control = (key: string, glyph: string, name: string, color: string | undefined, onPress: () => unknown) => (
       <Button key={key} plain dimColor={color === undefined} label={name} onPress={onPress}>
@@ -200,6 +206,12 @@ export const register: Register = (on, options) => {
             </Box>
           )
         })}
+        {unknown.length > 0 && (
+          <Text color="warning">
+            {services.length > 0 ? '  ·  ' : ''}
+            {unknown.join(', ')} : absent du fichier compose
+          </Text>
+        )}
         {now.stopped.length > 1 && working === null && (
           <Box marginLeft={2}>
             <Button key="start" label="Démarrer" onPress={() => act($, 'start', now.stopped)} />

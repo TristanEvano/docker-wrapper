@@ -109,3 +109,23 @@ test('each running service restarts or stops with its own button; a stopped one 
   expect((await ui.find({ type: 'Text', text: /docker/ }))?.text).toBe('docker ✓ ')
   await ui.unmount()
 })
+
+test('a listed service the compose file does not declare is told apart, with no button', { options: { services: 'php, build' } }, async ($, on) => {
+  const asked: string[] = []
+  mock.clock(on, { now: 0 })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('fs.exists', (_, e) => ({ value: e.path === '/home/dev/acme-app/compose.yaml' }))
+  on('process.run', (_, e) => {
+    asked.push(e.argv.join(' '))
+    if (e.argv[0] === 'git') return ran('/home/dev/acme-app\n')
+    // php was renamed frankenphp in the compose file.
+    return ran(e.argv.includes('config') ? 'frankenphp\nbuild\n' : 'frankenphp\nbuild\n')
+  })
+  await $.session.start({ cwd: '/home/dev/acme-app', surface: null, isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /docker/ }))?.text).toBe('docker ✗ ')
+  expect((await ui.find({ type: 'Text', text: /absent/ }))?.text).toBe('  ·  php : absent du fichier compose')
+  expect(await ui.find({ type: 'Button', key: 'start-php' })).toBeUndefined()
+  expect((await ui.find({ type: 'Button', key: 'stop-build' }))?.props.label).toBe('Arrêter build')
+  await ui.unmount()
+})
