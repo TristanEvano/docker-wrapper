@@ -28,10 +28,15 @@ const status = atom({ plugin: 'docker-wrapper', key: 'status' } as const, null, 
 // The action under way on a service (start, restart, stop), one at a time.
 const busy = atom({ plugin: 'docker-wrapper', key: 'busy' } as const, null)
 
-type Action = 'start' | 'restart' | 'stop'
-const COMPOSE_ARGS: Record<Action, string[]> = { start: ['up', '-d'], restart: ['restart'], stop: ['stop'] }
-const BUSY_LABEL: Record<Action, string> = { start: 'démarrage', restart: 'redémarrage', stop: 'arrêt' }
-const FAILED: Record<Action, string> = { start: 'docker compose up', restart: 'docker compose restart', stop: 'docker compose stop' }
+type Action = 'start' | 'restart' | 'stop' | 'update'
+// The docker compose commands of each action, in turn; update recreates only the containers whose image changed.
+const COMPOSE_ARGS: Record<Action, string[][]> = {
+  start: [['up', '-d']],
+  restart: [['restart']],
+  stop: [['stop']],
+  update: [['pull'], ['up', '-d']],
+}
+const BUSY_LABEL: Record<Action, string> = { start: 'démarrage', restart: 'redémarrage', stop: 'arrêt', update: 'mise à jour' }
 
 // Control characters would make the band row refused.
 function clean(value: string): string {
@@ -107,17 +112,21 @@ async function refresh($: EngineInterface): Promise<ContainerStatus> {
   return next
 }
 
-// Starts, restarts or stops services of the project, then reads the state again.
+// Starts, restarts, stops or updates services of the project, then reads the state again.
 async function act($: EngineInterface, action: Action, names: string[]): Promise<void> {
-  if (projectDir === null || names.length === 0 || (await read($, busy)) !== null) return
-  await update($, busy, () => ({ service: names.length === 1 ? names[0] : '', action }))
-  const run = await $.process
-    .run(['docker', 'compose', '-p', project, ...COMPOSE_ARGS[action], ...names], { cwd: projectDir, timeoutMs: 180_000 })
-    .catch(error => ({ exitCode: 1, stdout: '', stderr: String(error) }))
-  await update($, busy, () => null)
-  if (run.exitCode !== 0) {
-    $.ui.toast(`${FAILED[action]} a échoué : ${clean(run.stderr).trim().split(' ').slice(-12).join(' ')}`)
+  const dir = projectDir
+  if (dir === null || names.length === 0 || (await read($, busy)) !== null) return
+  await update($, busy, () => ({ service: names.length === 1 && action !== 'update' ? names[0] : '', action }))
+  for (const args of COMPOSE_ARGS[action]) {
+    const run = await $.process
+      .run(['docker', 'compose', '-p', project, ...args, ...names], { cwd: dir, timeoutMs: action === 'update' ? 600_000 : 180_000 })
+      .catch(error => ({ exitCode: 1, stdout: '', stderr: String(error) }))
+    if (run.exitCode !== 0) {
+      $.ui.toast(`docker compose ${args[0]} a échoué : ${clean(run.stderr).trim().split(' ').slice(-12).join(' ')}`)
+      break
+    }
   }
+  await update($, busy, () => null)
   await refresh($)
 }
 
@@ -241,6 +250,17 @@ export const register: Register = (on, options) => {
           <Box marginLeft={2}>
             <Button key="start" label="Démarrer" onPress={() => act($, 'start', now.stopped)} />
           </Box>
+        )}
+        {working?.action === 'update' ? (
+          <Box marginLeft={2}>
+            <Text dimColor>{BUSY_LABEL.update}…</Text>
+          </Box>
+        ) : (
+          working === null && (
+            <Box marginLeft={2}>
+              <Button key="update" label="Mettre à jour" onPress={() => act($, 'update', services)} />
+            </Box>
+          )
         )}
       </Box>
     )

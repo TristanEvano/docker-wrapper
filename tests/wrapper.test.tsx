@@ -152,3 +152,33 @@ test("the repository's .git/claude-mods/docker-wrapper.json replaces the options
   expect((await ui.find({ type: 'Button', key: 'stop-php' }))?.props.label).toBe('Arrêter php')
   await ui.unmount()
 })
+
+test('Mettre à jour pulls the watched services, then recreates those whose image changed', async ($, on) => {
+  const asked: string[] = []
+  const toasts: string[] = []
+  let isPullDown = false
+  mock.clock(on, { now: 0 })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('fs.exists', (_, e) => ({ value: e.path === '/home/dev/acme-app/compose.yaml' }))
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('process.run', (_, e) => {
+    const line = e.argv.join(' ')
+    asked.push(line)
+    if (line.includes(' pull ') && isPullDown) return ran('', 1, 'Error response from daemon: unauthorized')
+    return ran(e.argv[0] === 'git' ? '/home/dev/acme-app\n' : 'web\ndb\n')
+  })
+  await $.session.start({ cwd: '/home/dev/acme-app', surface: null, isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'update' }))?.props.label).toBe('Mettre à jour')
+  await ui.press({ key: 'update' })
+  const compose = () => asked.filter(line => / (pull|up -d) /.test(line))
+  expect(compose()).toEqual(['docker compose -p acme-app pull web db', 'docker compose -p acme-app up -d web db'])
+  isPullDown = true
+  await ui.press({ key: 'update' })
+  expect(compose()).toHaveLength(3)
+  expect(toasts).toEqual(['docker compose pull a échoué : Error response from daemon: unauthorized'])
+  await ui.unmount()
+})

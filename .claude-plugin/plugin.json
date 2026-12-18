@@ -1,6 +1,6 @@
 {
   "name": "docker-wrapper",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Band above the prompt: state of the project's docker compose services, with a button to start the stopped ones.",
   "types": "./types/index.d.ts",
   "license": "MIT",
